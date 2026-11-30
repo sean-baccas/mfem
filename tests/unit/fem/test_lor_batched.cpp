@@ -47,7 +47,7 @@ RT_FECollection *NewLOR_FE_Collection<RT_FECollection>(int order, int dim)
 }
 
 template <typename FE_COLL, typename INTEG_1, typename INTEG_2>
-void TestBatchedLOR()
+void TestBatchedLOR(bool subelement_gauss = false)
 {
    const int order = 5;
    const auto mesh_fname = GENERATE(
@@ -80,6 +80,7 @@ void TestBatchedLOR()
    a.AddDomainIntegrator(new INTEG_2(diff_coeff));
 
    LORDiscretization lor(fespace);
+   lor.UseSubelementGaussQuadrature(subelement_gauss);
 
    // Sanity check that the LOR mesh is valid
    IntegrationRules irs(0, Quadrature1D::GaussLobatto);
@@ -107,7 +108,10 @@ TEST_CASE("LOR Batched H1", "[LOR][BatchedLOR][GPU]")
 
 TEST_CASE("LOR Batched ND", "[LOR][BatchedLOR][GPU]")
 {
-   TestBatchedLOR<ND_FECollection,VectorFEMassIntegrator,CurlCurlIntegrator>();
+   const bool subelement_gauss = GENERATE(false, true);
+   CAPTURE(subelement_gauss);
+   TestBatchedLOR<ND_FECollection,VectorFEMassIntegrator,CurlCurlIntegrator>(
+      subelement_gauss);
 }
 
 TEST_CASE("LOR Batched RT", "[LOR][BatchedLOR][GPU]")
@@ -118,7 +122,7 @@ TEST_CASE("LOR Batched RT", "[LOR][BatchedLOR][GPU]")
 #ifdef MFEM_USE_MPI
 
 template <typename FE_COLL, typename INTEG_1, typename INTEG_2>
-void ParTestBatchedLOR()
+void ParTestBatchedLOR(bool subelement_gauss = false)
 {
    const bool all_tests = launch_all_non_regression_tests;
    const int order = !all_tests ? 5 : GENERATE(1,3,5);
@@ -154,6 +158,7 @@ void ParTestBatchedLOR()
    a.AddDomainIntegrator(new INTEG_1(diff_coeff));
    a.AddDomainIntegrator(new INTEG_2(mass_coeff));
    ParLORDiscretization lor(fespace);
+   lor.UseSubelementGaussQuadrature(subelement_gauss);
 
    lor.LegacyAssembleSystem(a, ess_dofs);
    HypreParMatrix A1 = lor.GetAssembledMatrix(); // deep copy
@@ -171,7 +176,10 @@ TEST_CASE("Parallel LOR Batched H1", "[LOR][BatchedLOR][Parallel][GPU]")
 
 TEST_CASE("Parallel LOR Batched ND", "[LOR][BatchedLOR][Parallel][GPU]")
 {
-   ParTestBatchedLOR<ND_FECollection,VectorFEMassIntegrator,CurlCurlIntegrator>();
+   const bool subelement_gauss = GENERATE(false, true);
+   CAPTURE(subelement_gauss);
+   ParTestBatchedLOR<ND_FECollection,VectorFEMassIntegrator,CurlCurlIntegrator>(
+      subelement_gauss);
 }
 
 TEST_CASE("Parallel LOR Batched RT", "[LOR][BatchedLOR][Parallel][GPU]")

@@ -32,14 +32,21 @@ void BatchedLOR_ND::Assemble2D()
    static constexpr int nnz_per_row = 7;
    static constexpr int sz_local_mat = ne*ne;
 
+   // Coefficients are given at the subelement vertices, shared between
+   // neighbouring subelements (op1 per direction), or at the two Gauss points
+   // of each subelement (2*o per direction)
+   const bool gauss = use_gauss;
+   const int nq1d = gauss ? 2*o : op1;
+   const int sq = gauss ? 2 : 1;
+
    const bool const_mq = c1.Size() == 1;
    const auto MQ = const_mq
                    ? Reshape(c1.Read(), 1, 1, 1)
-                   : Reshape(c1.Read(), op1, op1, nel_ho);
+                   : Reshape(c1.Read(), nq1d, nq1d, nel_ho);
    const bool const_dq = c2.Size() == 1;
    const auto DQ = const_dq
                    ? Reshape(c2.Read(), 1, 1, 1)
-                   : Reshape(c2.Read(), op1, op1, nel_ho);
+                   : Reshape(c2.Read(), nq1d, nq1d, nel_ho);
 
    sparse_ij.SetSize(nnz_per_row*ndof_per_el*nel_ho);
    auto V = Reshape(sparse_ij.Write(), nnz_per_row, o*op1, dim, nel_ho);
@@ -82,23 +89,27 @@ void BatchedLOR_ND::Assemble2D()
             // local_mat is the local (dense) stiffness matrix
             for (int i=0; i<sz_local_mat; ++i) { local_mat[i] = 0.0; }
 
-            SetupLORQuadData2D<ORDER,SDIM,false,true>(X, iel_ho, kx, ky, Q, true);
+            SetupLORQuadData2D<ORDER,SDIM,false,true>(X, iel_ho, kx, ky, Q, true, gauss);
 
             for (int iqx=0; iqx<2; ++iqx)
             {
                for (int iqy=0; iqy<2; ++iqy)
                {
-                  const real_t mq = const_mq ? MQ(0,0,0) : MQ(kx+iqx, ky+iqy, iel_ho);
-                  const real_t dq = const_dq ? DQ(0,0,0) : DQ(kx+iqx, ky+iqy, iel_ho);
-
+                  const real_t x = LORQuadPoint1D(gauss, iqx);
+                  const real_t y = LORQuadPoint1D(gauss, iqy);
+                  const real_t mq = const_mq ? MQ(0,0,0) : MQ(sq*kx+iqx, sq*ky+iqy, iel_ho);
+                  const real_t dq = const_dq ? DQ(0,0,0) : DQ(sq*kx+iqx, sq*ky+iqy, iel_ho);
                   // Loop over x,y components. c=0 => x, c=1 => y
                   for (int cj=0; cj<dim; ++cj)
                   {
                      for (int bj=0; bj<2; ++bj)
                      {
                         const real_t curl_j = ((cj == 0) ? 1 : -1)*((bj == 0) ? 1 : -1);
-                        const real_t bxj = (cj == 0) ? ((bj == iqy) ? 1 : 0) : 0;
-                        const real_t byj = (cj == 1) ? ((bj == iqx) ? 1 : 0) : 0;
+                        // Basis of edge bj in direction cj: 1 - t for the edge at
+                        // t = 0 and t for the edge at t = 1, t being the other
+                        // coordinate
+                        const real_t bxj = (cj == 0) ? ((bj == 0) ? 1 - y : y) : 0;
+                        const real_t byj = (cj == 1) ? ((bj == 0) ? 1 - x : x) : 0;
 
                         const real_t jj_loc = bj + 2*cj;
 
@@ -107,8 +118,8 @@ void BatchedLOR_ND::Assemble2D()
                            for (int bi=0; bi<2; ++bi)
                            {
                               const real_t curl_i = ((ci == 0) ? 1 : -1)*((bi == 0) ? 1 : -1);
-                              const real_t bxi = (ci == 0) ? ((bi == iqy) ? 1 : 0) : 0;
-                              const real_t byi = (ci == 1) ? ((bi == iqx) ? 1 : 0) : 0;
+                              const real_t bxi = (ci == 0) ? ((bi == 0) ? 1 - y : y) : 0;
+                              const real_t byi = (ci == 1) ? ((bi == 0) ? 1 - x : x) : 0;
 
                               const real_t ii_loc = bi + 2*ci;
 
@@ -209,14 +220,21 @@ void BatchedLOR_ND::Assemble3D()
    static constexpr int nnz_per_row = 33;
    static constexpr int sz_local_mat = ne*ne;
 
+   // Coefficients are given at the subelement vertices, shared between
+   // neighbouring subelements (op1 per direction), or at the two Gauss points
+   // of each subelement (2*o per direction)
+   const bool gauss = use_gauss;
+   const int nq1d = gauss ? 2*o : op1;
+   const int sq = gauss ? 2 : 1;
+
    const bool const_mq = c1.Size() == 1;
    const auto MQ = const_mq
                    ? Reshape(c1.Read(), 1, 1, 1, 1)
-                   : Reshape(c1.Read(), op1, op1, op1, nel_ho);
+                   : Reshape(c1.Read(), nq1d, nq1d, nq1d, nel_ho);
    const bool const_dq = c2.Size() == 1;
    const auto DQ = const_dq
                    ? Reshape(c2.Read(), 1, 1, 1, 1)
-                   : Reshape(c2.Read(), op1, op1, op1, nel_ho);
+                   : Reshape(c2.Read(), nq1d, nq1d, nq1d, nel_ho);
 
    sparse_ij.SetSize(nnz_per_row*ndof_per_el*nel_ho);
    auto V = Reshape(sparse_ij.Write(), nnz_per_row, o*op1*op1, dim, nel_ho);
@@ -252,7 +270,7 @@ void BatchedLOR_ND::Assemble3D()
          {
             MFEM_FOREACH_THREAD(kx,x,ORDER)
             {
-               // Geometric factors at quadrature points (element vertices)
+               // Geometric factors at quadrature points (subelement vertices or Gauss points)
                real_t Q_[ngeom*nv];
                DeviceTensor<4> Q(Q_, ngeom, 2, 2, 2);
 
@@ -269,9 +287,9 @@ void BatchedLOR_ND::Assemble3D()
                   {
                      for (int iqx=0; iqx<2; ++iqx)
                      {
-                        const real_t x = iqx;
-                        const real_t y = iqy;
-                        const real_t z = iqz;
+                        const real_t x = LORQuadPoint1D(gauss, iqx);
+                        const real_t y = LORQuadPoint1D(gauss, iqy);
+                        const real_t z = LORQuadPoint1D(gauss, iqz);
                         const real_t w = 1.0/8.0;
 
                         real_t J_[3*3];
@@ -310,13 +328,16 @@ void BatchedLOR_ND::Assemble3D()
                   {
                      for (int iqx=0; iqx<2; ++iqx)
                      {
-                        const real_t mq = const_mq ? MQ(0,0,0,0) : MQ(kx+iqx, ky+iqy, kz+iqz, iel_ho);
-                        const real_t dq = const_dq ? DQ(0,0,0,0) : DQ(kx+iqx, ky+iqy, kz+iqz, iel_ho);
+                        const real_t x = LORQuadPoint1D(gauss, iqx);
+                        const real_t y = LORQuadPoint1D(gauss, iqy);
+                        const real_t z = LORQuadPoint1D(gauss, iqz);
+                        const real_t mq = const_mq ? MQ(0,0,0,0) : MQ(sq*kx+iqx, sq*ky+iqy, sq*kz+iqz, iel_ho);
+                        const real_t dq = const_dq ? DQ(0,0,0,0) : DQ(sq*kx+iqx, sq*ky+iqy, sq*kz+iqz, iel_ho);
                         // Loop over x,y,z components. 0 => x, 1 => y, 2 => z
                         for (int cj=0; cj<dim; ++cj)
                         {
-                           const real_t jq1 = (cj == 0) ? iqy : ((cj == 1) ? iqz : iqx);
-                           const real_t jq2 = (cj == 0) ? iqz : ((cj == 1) ? iqx : iqy);
+                           const real_t jq1 = (cj == 0) ? y : ((cj == 1) ? z : x);
+                           const real_t jq2 = (cj == 0) ? z : ((cj == 1) ? x : y);
 
                            const int jd_0 = cj;
                            const int jd_1 = (cj + 1)%3;
@@ -341,8 +362,8 @@ void BatchedLOR_ND::Assemble3D()
 
                               for (int ci=0; ci<dim; ++ci)
                               {
-                                 const real_t iq1 = (ci == 0) ? iqy : ((ci == 1) ? iqz : iqx);
-                                 const real_t iq2 = (ci == 0) ? iqz : ((ci == 1) ? iqx : iqy);
+                                 const real_t iq1 = (ci == 0) ? y : ((ci == 1) ? z : x);
+                                 const real_t iq2 = (ci == 0) ? z : ((ci == 1) ? x : y);
 
                                  const int id_0 = ci;
                                  const int id_1 = (ci + 1)%3;

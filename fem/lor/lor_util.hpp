@@ -158,9 +158,23 @@ template <> MFEM_HOST_DEVICE inline void Jacobian2D<3>(
    J(2,1) = -(1-x)*v[2][0] - x*v[2][1] + x*v[2][2] + (1-x)*v[2][3];
 }
 
+/// @brief Coordinate in [0,1] of point @a i (0 or 1) of the two-point rule
+/// that the batched LOR kernels apply in each direction of a subelement.
+///
+/// The vertex (Gauss-Lobatto) rule has points 0 and 1, and the Gauss-Legendre
+/// rule has points 1/2 -+ 1/(2 sqrt(3)). Both have weight 1/2 per point.
+MFEM_HOST_DEVICE inline real_t LORQuadPoint1D(bool gauss, int i)
+{
+   // 1/(2 sqrt(3)), the offset of the 2-point Gauss-Legendre points from the
+   // midpoint of [0,1]
+   constexpr real_t d = 0.28867513459481288225;
+   return gauss ? ((i == 0) ? 0.5 - d : 0.5 + d) : real_t(i);
+}
+
+
 template <int ORDER, int SDIM, bool RT, bool ND>
 MFEM_HOST_DEVICE inline void SetupLORQuadData2D(
-   const real_t *X, int iel_ho, int kx, int ky, DeviceTensor<3> &Q, bool piola)
+   const real_t *X, int iel_ho, int kx, int ky, DeviceTensor<3> &Q, bool piola, bool gauss=false)
 {
    real_t vx[4], vy[4], vz[4];
    real_t *v[] = {vx, vy, vz};
@@ -170,8 +184,8 @@ MFEM_HOST_DEVICE inline void SetupLORQuadData2D(
    {
       for (int iqx=0; iqx<2; ++iqx)
       {
-         const real_t x = iqx;
-         const real_t y = iqy;
+         const real_t x = LORQuadPoint1D(gauss, iqx);
+         const real_t y = LORQuadPoint1D(gauss, iqy);
          const real_t w = 1.0/4.0;
 
          real_t J_[SDIM*2];
